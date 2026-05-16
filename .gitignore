@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.db
+*.log
+client/assets/*.png
+server/db/*.db

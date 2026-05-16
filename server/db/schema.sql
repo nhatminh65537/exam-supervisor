@@ -1,0 +1,18 @@
+-- schema.sql — Database schema cho hệ thống phân công giám thị coi thi
+-- TODO: Implement trong TASK-03 (Server DB schema + Repositories)
+--
+-- Các bảng cần tạo:
+--   supervisors          — Danh sách cán bộ coi thi
+--   rooms                — Danh sách phòng thi
+--   sessions             — Các ca thi (session)
+--   room_assignments     — Kết quả phân công phòng (per session)
+--   supervisor_room_history — Lịch sử phòng đã coi (C1 check)
+--   assignment_pairs     — Lịch sử cặp đôi cùng phòng (C2 check)
+--   hallway_assignments  — Kết quả phân công hành lang (per session)
+--   hallway_room_history — Lịch sử dãy phòng đã giám sát (C4 check)
+--   hallway_pairs        — Lịch sử cặp giám sát hành lang (C5 check)
+--   upload_logs          — Lịch sử upload file
+--   result_files         — File Excel kết quả (binary blob)
+--
+-- PRAGMA foreign_keys = ON;
+-- PRAGMA journal_mode = WAL;
