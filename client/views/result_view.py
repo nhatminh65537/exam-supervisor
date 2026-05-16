@@ -210,7 +210,6 @@ class ResultView(ctk.CTkFrame):
             f"• Số phòng: {stats.get('rooms', 0)}",
             f"• Giám thị phòng: {stats.get('supervisors_assigned', 0)}",
             f"• Cán bộ giám sát: {stats.get('hallway_monitors', 0)}",
-            f"• Tổng ca đã tạo: {stats.get('total_sessions', 0)}",
         ]
         self._stats_text.configure(text="\n".join(lines))
 
@@ -385,15 +384,3 @@ class ResultView(ctk.CTkFrame):
                 assign_view.set_metadata(self._last_assign_payload)
 
         self.main_window.show_frame("AssignView")
-
-    def display_result(self, assign_result):
-        """Nhận và hiển thị kết quả phân công từ AssignController.
-
-        Được gọi bởi AssignController._handle_result() sau khi phân công
-        thành công.  UI đầy đủ sẽ được implement trong TASK-17.
-
-        Args:
-            assign_result: AssignResult DTO từ client.models.dto.
-        """
-        self._result = assign_result
-        # Full display logic sẽ implement trong TASK-17

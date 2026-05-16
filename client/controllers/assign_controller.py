@@ -18,6 +18,7 @@ class AssignController:
     def __init__(self, view, main_window):
         self.view = view
         self.main_window = main_window
+        self._last_metadata: dict | None = None
 
     # ── Validation ──────────────────────────────────────────────────────
 
@@ -78,19 +79,20 @@ class AssignController:
 
         # Save metadata for "Tạo ca tiếp theo"
         self.view._metadata = metadata
+        self._last_metadata = metadata
 
         # Disable inputs, show progress
         self.view.disable_inputs()
         self.view.show_progress(True)
         self.view.set_progress(0, "Đang kết nối đến server...")
 
-        # Build payload
+        # Build payload (schema khớp server.SessionMeta.from_dict)
         payload = {
             'm': m,
             'n': n,
-            'unit_name': metadata['unit'],
-            'department': metadata.get('department', ''),
             'session_label': metadata['session_label'],
+            'institution_name': metadata['unit'],
+            'institution_unit': metadata.get('department', ''),
         }
 
         # Call async
@@ -126,10 +128,10 @@ class AssignController:
             )
             return
 
-        # Show result view with data
+        # Show result view with data + form metadata để giữ khi "Tạo ca tiếp theo"
         result_view = self.main_window.frames.get("ResultView")
-        if result_view and hasattr(result_view, 'display_result'):
-            result_view.display_result(result)
+        if result_view is not None:
+            result_view.show_result(result, self._last_metadata)
 
         self.main_window.show_frame("ResultView")
 
