@@ -23,8 +23,15 @@ def upsert(conn: sqlite3.Connection, supervisor: dict) -> str:
     INSERT OR UPDATE supervisor dựa trên ma_gv (natural key).
     Trả về 'inserted' hoặc 'updated'.
     """
+    r = _upsert_no_commit(conn, supervisor)
+    conn.commit()
+    return r
+
+
+def _upsert_no_commit(conn: sqlite3.Connection, supervisor: dict) -> str:
+    """Như upsert() nhưng KHÔNG commit — để upsert_many gom 1 transaction."""
     existing = conn.execute(
-        "SELECT id, ho_ten, ngay_sinh, don_vi FROM supervisors WHERE ma_gv = ?",
+        "SELECT id FROM supervisors WHERE ma_gv = ?",
         (supervisor['ma_gv'],)
     ).fetchone()
 
@@ -38,7 +45,6 @@ def upsert(conn: sqlite3.Connection, supervisor: dict) -> str:
              supervisor.get('ngay_sinh'), supervisor.get('don_vi'),
              now, now)
         )
-        conn.commit()
         return 'inserted'
     else:
         conn.execute(
@@ -48,19 +54,23 @@ def upsert(conn: sqlite3.Connection, supervisor: dict) -> str:
             (supervisor['ho_ten'], supervisor.get('ngay_sinh'),
              supervisor.get('don_vi'), now, supervisor['ma_gv'])
         )
-        conn.commit()
         return 'updated'
 
 
 def upsert_many(conn: sqlite3.Connection, supervisors: list[dict]) -> dict:
     """
-    Batch upsert nhiều supervisor.
+    Batch upsert nhiều supervisor trong 1 transaction.
     Trả về dict {'inserted': N, 'updated': M}.
     """
     result = {'inserted': 0, 'updated': 0}
-    for s in supervisors:
-        r = upsert(conn, s)
-        result[r] += 1
+    try:
+        for s in supervisors:
+            r = _upsert_no_commit(conn, s)
+            result[r] += 1
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     return result
 
 

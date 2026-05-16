@@ -600,35 +600,43 @@ class AssignmentEngine:
             'warnings': warnings,
         })
 
-        # Phase 1: Phân công phòng
-        if progress_cb:
-            progress_cb(10, "Đang phân công phòng...")
+        try:
+            # Phase 1: Phân công phòng
+            if progress_cb:
+                progress_cb(10, "Đang phân công phòng...")
 
-        room_assignments, w1 = self.assign_rooms(room_sups, rooms, conn)
-        warnings.extend(w1)
+            room_assignments, w1 = self.assign_rooms(room_sups, rooms, conn)
+            warnings.extend(w1)
 
-        if progress_cb:
-            progress_cb(50, "Đang phân công giám sát hành lang...")
+            if progress_cb:
+                progress_cb(50, "Đang phân công giám sát hành lang...")
 
-        # Phase 2: Phân công hành lang
-        hallway_assignments, hallway_mode, w2 = self.assign_hallway(
-            hallway_sups, rooms, conn,
-        )
-        warnings.extend(w2)
+            # Phase 2: Phân công hành lang
+            hallway_assignments, hallway_mode, w2 = self.assign_hallway(
+                hallway_sups, rooms, conn,
+            )
+            warnings.extend(w2)
 
-        if progress_cb:
-            progress_cb(80, "Đang lưu kết quả...")
+            if progress_cb:
+                progress_cb(80, "Đang lưu kết quả...")
 
-        # Phase 3: Persist
-        self.persist(conn, session_id, room_assignments, hallway_assignments)
+            # Phase 3: Persist
+            self.persist(conn, session_id, room_assignments, hallway_assignments)
 
-        # Cập nhật session status + hallway_mode
-        session_repo.update_status(conn, session_id, 'done', warnings)
-        conn.execute(
-            "UPDATE sessions SET hallway_mode = ? WHERE id = ?",
-            (hallway_mode, session_id),
-        )
-        conn.commit()
+            # Cập nhật session status + hallway_mode
+            session_repo.update_status(conn, session_id, 'done', warnings)
+            conn.execute(
+                "UPDATE sessions SET hallway_mode = ? WHERE id = ?",
+                (hallway_mode, session_id),
+            )
+            conn.commit()
+        except Exception as e:
+            # Đánh dấu session 'error' để client/STAT không thấy bản ghi
+            # lơ lửng ở trạng thái 'pending'.
+            session_repo.update_status(
+                conn, session_id, 'error', warnings + [str(e)],
+            )
+            raise
 
         if progress_cb:
             progress_cb(90, "Hoàn tất phân công")

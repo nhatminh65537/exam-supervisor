@@ -20,8 +20,15 @@ def upsert(conn: sqlite3.Connection, room: dict) -> str:
     INSERT OR UPDATE room dựa trên ma_phong (natural key).
     Trả về 'inserted' hoặc 'updated'.
     """
+    r = _upsert_no_commit(conn, room)
+    conn.commit()
+    return r
+
+
+def _upsert_no_commit(conn: sqlite3.Connection, room: dict) -> str:
+    """Như upsert() nhưng KHÔNG commit — để upsert_many gom 1 transaction."""
     existing = conn.execute(
-        "SELECT id, ma_phong, ghi_chu FROM rooms WHERE ma_phong = ?",
+        "SELECT id FROM rooms WHERE ma_phong = ?",
         (room['ma_phong'],)
     ).fetchone()
 
@@ -33,26 +40,29 @@ def upsert(conn: sqlite3.Connection, room: dict) -> str:
                VALUES (?, ?, ?, ?)""",
             (room['ma_phong'], room.get('ghi_chu'), now, now)
         )
-        conn.commit()
         return 'inserted'
     else:
         conn.execute(
             """UPDATE rooms SET ghi_chu = ?, updated_at = ? WHERE ma_phong = ?""",
             (room.get('ghi_chu'), now, room['ma_phong'])
         )
-        conn.commit()
         return 'updated'
 
 
 def upsert_many(conn: sqlite3.Connection, rooms: list[dict]) -> dict:
     """
-    Batch upsert nhiều room.
+    Batch upsert nhiều room trong 1 transaction.
     Trả về dict {'inserted': N, 'updated': M}.
     """
     result = {'inserted': 0, 'updated': 0}
-    for r in rooms:
-        res = upsert(conn, r)
-        result[res] += 1
+    try:
+        for r in rooms:
+            res = _upsert_no_commit(conn, r)
+            result[res] += 1
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     return result
 
 
