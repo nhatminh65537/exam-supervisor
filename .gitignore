@@ -4,3 +4,4 @@ __pycache__/
 *.log
 client/assets/*.png
 server/db/*.db
+db/
