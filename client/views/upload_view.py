@@ -10,6 +10,31 @@ Widgets:
 - CTkProgressBar (0→100)
 - Label trạng thái / warnings
 - Button "Tiếp theo →" (enabled sau upload OK)
+
+Implementation: TASK-15
 """
-# TODO: Implement in TASK-15
-pass
+import customtkinter as ctk
+
+
+class UploadView(ctk.CTkFrame):
+    """Màn hình 1: Upload file XLSX lên server."""
+
+    def __init__(self, parent, main_window):
+        super().__init__(parent, fg_color="transparent")
+        self.main_window = main_window
+
+        # Placeholder label
+        ctk.CTkLabel(
+            self,
+            text="📤 Upload danh sách",
+            font=ctk.CTkFont(size=20, weight="bold"),
+        ).pack(pady=(30, 10))
+
+        ctk.CTkLabel(
+            self,
+            text="Chọn file Excel chứa danh sách cán bộ và phòng thi.",
+            font=ctk.CTkFont(size=14),
+            text_color="gray",
+        ).pack()
+
+        # TODO: Implement full UI in TASK-15
