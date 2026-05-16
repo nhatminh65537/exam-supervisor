@@ -1,11 +1,100 @@
 """
 server/repository/room_repo.py — CRUD cho bảng rooms.
 
-- upsert(room): INSERT OR REPLACE
-- upsert_many(rooms): Batch upsert
-- get_by_id(ma_phong) → Room | None
-- get_many(limit, offset) → list[Room]
-- count() → int
+Public API:
+- upsert(conn, room: dict) → str
+- upsert_many(conn, rooms: list[dict]) → dict
+- get_by_id(conn, room_id: int) → dict | None
+- get_by_ma_phong(conn, ma_phong: str) → dict | None
+- get_many(conn, limit: int) → list[dict]
+- count(conn) → int
+- has_hallway_history(conn, supervisor_id: int, room_id: int) → bool
 """
-# TODO: Implement in TASK-03
-pass
+
+import sqlite3
+import datetime
+
+
+def upsert(conn: sqlite3.Connection, room: dict) -> str:
+    """
+    INSERT OR UPDATE room dựa trên ma_phong (natural key).
+    Trả về 'inserted' hoặc 'updated'.
+    """
+    existing = conn.execute(
+        "SELECT id, ma_phong, ghi_chu FROM rooms WHERE ma_phong = ?",
+        (room['ma_phong'],)
+    ).fetchone()
+
+    now = datetime.datetime.now().isoformat()
+
+    if existing is None:
+        conn.execute(
+            """INSERT INTO rooms (ma_phong, ghi_chu, created_at, updated_at)
+               VALUES (?, ?, ?, ?)""",
+            (room['ma_phong'], room.get('ghi_chu'), now, now)
+        )
+        conn.commit()
+        return 'inserted'
+    else:
+        conn.execute(
+            """UPDATE rooms SET ghi_chu = ?, updated_at = ? WHERE ma_phong = ?""",
+            (room.get('ghi_chu'), now, room['ma_phong'])
+        )
+        conn.commit()
+        return 'updated'
+
+
+def upsert_many(conn: sqlite3.Connection, rooms: list[dict]) -> dict:
+    """
+    Batch upsert nhiều room.
+    Trả về dict {'inserted': N, 'updated': M}.
+    """
+    result = {'inserted': 0, 'updated': 0}
+    for r in rooms:
+        res = upsert(conn, r)
+        result[res] += 1
+    return result
+
+
+def get_by_id(conn: sqlite3.Connection, room_id: int) -> dict | None:
+    """Lấy room theo DB id."""
+    row = conn.execute(
+        "SELECT id, ma_phong, ghi_chu FROM rooms WHERE id = ?",
+        (room_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def get_by_ma_phong(conn: sqlite3.Connection, ma_phong: str) -> dict | None:
+    """Lấy room theo mã phòng."""
+    row = conn.execute(
+        "SELECT id, ma_phong, ghi_chu FROM rooms WHERE ma_phong = ?",
+        (ma_phong,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def get_many(conn: sqlite3.Connection, limit: int = 100) -> list[dict]:
+    """Lấy danh sách room, tối đa `limit` bản ghi, sắp xếp theo id."""
+    rows = conn.execute(
+        "SELECT id, ma_phong, ghi_chu FROM rooms ORDER BY id LIMIT ?",
+        (limit,)
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def count(conn: sqlite3.Connection) -> int:
+    """Đếm tổng số phòng trong DB."""
+    row = conn.execute("SELECT COUNT(*) AS cnt FROM rooms").fetchone()
+    return row['cnt']
+
+
+def has_hallway_history(conn: sqlite3.Connection, supervisor_id: int, room_id: int) -> bool:
+    """
+    C4 check: supervisor này đã từng giám sát hành lang phòng này chưa?
+    """
+    row = conn.execute(
+        "SELECT 1 FROM hallway_room_history WHERE supervisor_id = ? AND room_id = ? LIMIT 1",
+        (supervisor_id, room_id)
+    ).fetchone()
+    return row is not None

@@ -1,11 +1,131 @@
 """
 server/repository/hallway_repo.py — Lưu kết quả phân công hành lang.
 
-- insert_hallway_assignments(session_id, assignments): Ghi danh sách giám sát hành lang
-- insert_hallway_room_history(session_id, assignments): Ghi lịch sử dãy phòng
-- insert_hallway_pairs(session_id, assignments): Ghi lịch sử cặp giám sát
-- get_hallway_history(ma_gv) → list[hallway_range]: Các dãy đã giám sát (C4 check)
-- get_hallway_pair_history(ma_gv1, ma_gv2) → bool: Đã từng ghép cặp chưa (C5 check)
+Public API:
+- insert_hallway_assignment(conn, session_id, supervisor_id,
+                            room_ids_json, display_label)
+- insert_hallway_history(conn, supervisor_id, room_id, session_id)
+- insert_hallway_pair(conn, sup_a_id, sup_b_id, session_id)
+- insert_all(conn, session_id: int, hallway_assignments: list[dict])
+- get_by_session(conn, session_id: int) → list[dict]
 """
-# TODO: Implement in TASK-03
-pass
+
+import sqlite3
+import json
+
+
+def insert_hallway_assignment(conn: sqlite3.Connection, session_id: int,
+                              supervisor_id: int, room_ids: list[int],
+                              display_label: str) -> None:
+    """
+    Ghi 1 bản ghi phân công hành lang.
+
+    room_ids: list[int] — danh sách room_id (1 phần tử ở mode B,
+              nhiều phần tử ở mode A)
+    display_label: "Từ 128 đến 131" (A) | "128, 130" (A rời) | "128" (B)
+    """
+    room_ids_json = json.dumps(room_ids)
+    conn.execute(
+        """INSERT INTO hallway_assignments (session_id, supervisor_id, room_ids_json, display_label)
+           VALUES (?, ?, ?, ?)""",
+        (session_id, supervisor_id, room_ids_json, display_label)
+    )
+
+
+def insert_hallway_history(conn: sqlite3.Connection, supervisor_id: int,
+                           room_id: int, session_id: int) -> None:
+    """Ghi lịch sử phòng đã giám sát hành lang (C4)."""
+    conn.execute(
+        """INSERT OR IGNORE INTO hallway_room_history (supervisor_id, room_id, session_id)
+           VALUES (?, ?, ?)""",
+        (supervisor_id, room_id, session_id)
+    )
+
+
+def insert_hallway_pair(conn: sqlite3.Connection, sup_a_id: int,
+                        sup_b_id: int, session_id: int) -> None:
+    """
+    Ghi lịch sử cặp giám sát hành lang (C5). Luôn canonical: sup_a_id < sup_b_id.
+    """
+    a, b = (sup_a_id, sup_b_id) if sup_a_id < sup_b_id else (sup_b_id, sup_a_id)
+    conn.execute(
+        """INSERT OR IGNORE INTO hallway_pairs (sup_a_id, sup_b_id, session_id)
+           VALUES (?, ?, ?)""",
+        (a, b, session_id)
+    )
+
+
+def insert_all(conn: sqlite3.Connection, session_id: int,
+               hallway_assignments: list[dict]) -> None:
+    """
+    Ghi toàn bộ kết quả phân công hành lang trong 1 transaction.
+
+    hallway_assignments = [
+        {
+            'supervisor_id': 5,
+            'room_ids': [1, 2, 3],
+            'display_label': 'Từ 128 đến 130'
+        },
+        ...
+    ]
+
+    Đồng thời ghi hallway_room_history (C4) cho từng room_id,
+    và hallway_pairs (C5) nếu mode B (nhiều người giám sát cùng dãy phòng).
+
+    Nếu có lỗi giữa chừng, toàn bộ transaction bị rollback.
+    """
+    try:
+        sup_ids = []
+
+        for ha in hallway_assignments:
+            sup_id = ha['supervisor_id']
+            room_ids = ha['room_ids']
+            display_label = ha['display_label']
+
+            insert_hallway_assignment(conn, session_id, sup_id, room_ids, display_label)
+
+            for room_id in room_ids:
+                insert_hallway_history(conn, sup_id, room_id, session_id)
+
+            sup_ids.append(sup_id)
+
+        # Ghi hallway_pairs (C5): tất cả các cặp giám sát cùng session
+        for i in range(len(sup_ids)):
+            for j in range(i + 1, len(sup_ids)):
+                insert_hallway_pair(conn, sup_ids[i], sup_ids[j], session_id)
+
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def get_by_session(conn: sqlite3.Connection, session_id: int) -> list[dict]:
+    """
+    Lấy danh sách phân công hành lang cho 1 session.
+    JOIN với supervisors để lấy thông tin giám thị.
+    """
+    rows = conn.execute(
+        """SELECT ha.id, ha.session_id, ha.supervisor_id, ha.room_ids_json,
+                  ha.display_label,
+                  s.ma_gv, s.ho_ten
+           FROM hallway_assignments ha
+           JOIN supervisors s ON ha.supervisor_id = s.id
+           WHERE ha.session_id = ?
+           ORDER BY ha.id""",
+        (session_id,)
+    ).fetchall()
+
+    result = []
+    for r in rows:
+        d = dict(r)
+        # Parse room_ids_json
+        if d.get('room_ids_json'):
+            try:
+                d['room_ids'] = json.loads(d['room_ids_json'])
+            except json.JSONDecodeError:
+                d['room_ids'] = []
+        else:
+            d['room_ids'] = []
+        result.append(d)
+    return result
