@@ -13,15 +13,19 @@ Output: AssignmentResult(room_assignments, hallway_assignments, warnings)
   Phase 3: persist — ghi vào assignment_repo + hallway_repo
 
 TASK-07: implement assign_rooms() + helpers.
-TASK-08: implement assign_hallway() + persist() + orchestration.
+TASK-08: implement assign_hallway() + persist() + assign() orchestration.
 """
 
 import random
 from server.models.entities import (
-    Supervisor, Room, RoomAssignment,
+    Supervisor, Room, RoomAssignment, HallwayAssignment,
+    AssignmentResult, SessionMeta,
     RetryExhaustedError,
 )
-from server.repository import supervisor_repo
+from server.repository import (
+    supervisor_repo, room_repo, session_repo,
+    assignment_repo, hallway_repo,
+)
 
 
 class AssignmentEngine:
@@ -256,5 +260,382 @@ class AssignmentEngine:
         ]
 
     # ----------------------------------------------------------------
-    # TODO: TASK-08 — assign_hallway(), persist(), assign()
+    # Hallway assignment (TASK-08)
     # ----------------------------------------------------------------
+
+    HALLWAY_MAX_ATTEMPTS = 100
+
+    def assign_hallway(
+        self,
+        monitors: list[Supervisor],
+        rooms: list[Room],
+        conn,
+    ) -> tuple[list[HallwayAssignment], str, list[str]]:
+        """Phân công giám sát hành lang — hybrid theo s và n.
+
+        Args:
+            monitors: s = m - 2*n Supervisor còn lại.
+            rooms: Toàn bộ n Room.
+            conn: SQLite connection.
+
+        Returns:
+            (assignments, mode, warnings) — mode ∈ {'A','B','NONE'}.
+        """
+        s, n = len(monitors), len(rooms)
+        if s == 0:
+            return [], 'NONE', ["Không có cán bộ giám sát hành lang (s=0)"]
+
+        if s < n:
+            return self._assign_hallway_mode_a(monitors, rooms, conn)
+        return self._assign_hallway_mode_b(monitors, rooms, conn)
+
+    # ----------------------------------------------------------------
+    # Mode A: 1 người / dãy phòng (s < n)
+    # ----------------------------------------------------------------
+
+    def _assign_hallway_mode_a(
+        self,
+        monitors: list[Supervisor],
+        rooms: list[Room],
+        conn,
+    ) -> tuple[list[HallwayAssignment], str, list[str]]:
+        """1 người canh 1 dãy phòng. Chỉ check C4 (không lặp phòng)."""
+        s, n = len(monitors), len(rooms)
+        base, extra = n // s, n % s   # extra dãy đầu có +1 phòng
+
+        for _ in range(self.HALLWAY_MAX_ATTEMPTS):
+            shuffled = monitors.copy()
+            random.shuffle(shuffled)
+
+            # Cắt phòng thành s dãy liên tiếp
+            segments, idx = [], 0
+            for i in range(s):
+                size = base + (1 if i < extra else 0)
+                segments.append(rooms[idx:idx + size])
+                idx += size
+
+            ok, result = True, []
+            for monitor, segment in zip(shuffled, segments):
+                # C4: không giám sát lại phòng đã từng giám sát
+                if any(
+                    hallway_repo.has_history(conn, monitor.db_id, r.db_id)
+                    for r in segment
+                ):
+                    ok = False
+                    break
+                result.append(HallwayAssignment(
+                    supervisor=monitor,
+                    rooms=list(segment),
+                    display_label=self._build_display_label(segment),
+                ))
+
+            if ok:
+                return result, 'A', []
+
+        # Fallback: relaxed — giữ phân bổ, bỏ qua C4 với warning
+        return self._hallway_mode_a_relaxed(monitors, rooms, conn)
+
+    def _hallway_mode_a_relaxed(
+        self,
+        monitors: list[Supervisor],
+        rooms: list[Room],
+        conn,
+    ) -> tuple[list[HallwayAssignment], str, list[str]]:
+        """Mode A relaxed: bỏ qua C4, gán dãy phòng cho từng monitor."""
+        s, n = len(monitors), len(rooms)
+        base, extra = n // s, n % s
+
+        shuffled = monitors.copy()
+        random.shuffle(shuffled)
+
+        segments, idx = [], 0
+        for i in range(s):
+            size = base + (1 if i < extra else 0)
+            segments.append(rooms[idx:idx + size])
+            idx += size
+
+        result = [
+            HallwayAssignment(
+                supervisor=monitor,
+                rooms=list(segment),
+                display_label=self._build_display_label(segment),
+            )
+            for monitor, segment in zip(shuffled, segments)
+        ]
+        warnings = [
+            "RELAXED_MODE_HALLWAY_A: Không tìm được phân công hành lang "
+            "hoàn toàn mới sau 100 lần thử. Một số cán bộ có thể giám sát "
+            "lại phòng đã từng giám sát."
+        ]
+        return result, 'A', warnings
+
+    # ----------------------------------------------------------------
+    # Mode B: nhiều người / 1 phòng (s >= n)
+    # ----------------------------------------------------------------
+
+    def _assign_hallway_mode_b(
+        self,
+        monitors: list[Supervisor],
+        rooms: list[Room],
+        conn,
+    ) -> tuple[list[HallwayAssignment], str, list[str]]:
+        """Nhiều người cùng giám sát 1 phòng. Check C4 + C5."""
+        s, n = len(monitors), len(rooms)
+        base, extra = s // n, s % n   # extra phòng đầu có +1 người
+
+        for _ in range(self.HALLWAY_MAX_ATTEMPTS):
+            shuffled = monitors.copy()
+            random.shuffle(shuffled)
+
+            result, idx, ok = [], 0, True
+            used_pairs: set[tuple[int, int]] = set()
+
+            for i, room in enumerate(rooms):
+                count = base + (1 if i < extra else 0)
+                group = shuffled[idx:idx + count]
+                idx += count
+
+                # C4: từng monitor không giám sát lại phòng cũ
+                if any(
+                    hallway_repo.has_history(conn, m.db_id, room.db_id)
+                    for m in group
+                ):
+                    ok = False
+                    break
+
+                # C5: cặp cùng phòng không lặp (chỉ khi count >= 2)
+                for ii in range(len(group)):
+                    for jj in range(ii + 1, len(group)):
+                        a, b = group[ii], group[jj]
+                        pk = (min(a.db_id, b.db_id), max(a.db_id, b.db_id))
+                        if pk in used_pairs or hallway_repo.has_pair_history(
+                            conn, pk[0], pk[1]
+                        ):
+                            ok = False
+                            break
+                        used_pairs.add(pk)
+                    if not ok:
+                        break
+                if not ok:
+                    break
+
+                # Tạo 1 HallwayAssignment / cán bộ (cùng phòng)
+                for m in group:
+                    result.append(HallwayAssignment(
+                        supervisor=m,
+                        rooms=[room],
+                        display_label=room.ma_phong,
+                    ))
+
+            if ok:
+                return result, 'B', []
+
+        # Fallback relaxed
+        return self._hallway_mode_b_relaxed(monitors, rooms, conn)
+
+    def _hallway_mode_b_relaxed(
+        self,
+        monitors: list[Supervisor],
+        rooms: list[Room],
+        conn,
+    ) -> tuple[list[HallwayAssignment], str, list[str]]:
+        """Mode B relaxed: bỏ qua C5 (cho phép lặp cặp), vẫn giữ C4."""
+        s, n = len(monitors), len(rooms)
+        base, extra = s // n, s % n
+
+        shuffled = monitors.copy()
+        random.shuffle(shuffled)
+
+        result, idx = [], 0
+        for i, room in enumerate(rooms):
+            count = base + (1 if i < extra else 0)
+            group = shuffled[idx:idx + count]
+            idx += count
+
+            for m in group:
+                result.append(HallwayAssignment(
+                    supervisor=m,
+                    rooms=[room],
+                    display_label=room.ma_phong,
+                ))
+
+        warnings = [
+            "RELAXED_MODE_HALLWAY_B: Không tìm được phân công hành lang "
+            "hoàn toàn mới sau 100 lần thử. Một số cặp cán bộ có thể đã "
+            "từng giám sát chung."
+        ]
+        return result, 'B', warnings
+
+    # ----------------------------------------------------------------
+    # _build_display_label
+    # ----------------------------------------------------------------
+
+    def _build_display_label(self, rooms: list[Room]) -> str:
+        """Tạo nhãn hiển thị cho dãy phòng.
+
+        [128, 129, 130, 131] → "Từ 128 đến 131"
+        [128, 130, 132]      → "128, 130, 132"
+        """
+        if len(rooms) == 1:
+            return rooms[0].ma_phong
+
+        # Thử parse int, nếu liên tiếp thì dùng "Từ X đến Y"
+        try:
+            nums = [int(r.ma_phong) for r in rooms]
+            if nums == list(range(nums[0], nums[0] + len(nums))):
+                return f"Từ {rooms[0].ma_phong} đến {rooms[-1].ma_phong}"
+        except ValueError:
+            pass
+
+        return ", ".join(r.ma_phong for r in rooms)
+
+    # ----------------------------------------------------------------
+    # persist — ghi toàn bộ kết quả vào DB (TASK-08)
+    # ----------------------------------------------------------------
+
+    def persist(
+        self,
+        conn,
+        session_id: int,
+        room_assignments: list[RoomAssignment],
+        hallway_assignments: list[HallwayAssignment],
+    ) -> None:
+        """Ghi kết quả phân công phòng + hành lang vào DB.
+
+        Args:
+            conn: SQLite connection.
+            session_id: ID của session vừa tạo.
+            room_assignments: Kết quả từ assign_rooms().
+            hallway_assignments: Kết quả từ assign_hallway().
+        """
+        # Persist room assignments
+        ra_dicts = [
+            {
+                'room_id': a.room.db_id,
+                'sup1_id': a.supervisor1.db_id,
+                'sup2_id': a.supervisor2.db_id,
+            }
+            for a in room_assignments
+        ]
+        assignment_repo.insert_all(conn, session_id, ra_dicts)
+
+        # Persist hallway assignments
+        ha_dicts = [
+            {
+                'supervisor_id': a.supervisor.db_id,
+                'room_ids': [r.db_id for r in a.rooms],
+                'display_label': a.display_label,
+            }
+            for a in hallway_assignments
+        ]
+        hallway_repo.insert_all(conn, session_id, ha_dicts)
+
+    # ----------------------------------------------------------------
+    # assign — orchestrate toàn bộ flow (TASK-08)
+    # ----------------------------------------------------------------
+
+    def assign(
+        self,
+        meta: SessionMeta,
+        conn,
+        progress_cb=None,
+    ) -> AssignmentResult:
+        """Orchestrate toàn bộ: validate → rooms → hallway → persist.
+
+        Args:
+            meta: SessionMeta chứa m, n, session_label, ...
+            conn: SQLite connection.
+            progress_cb: Optional callback(pct: int, msg: str).
+
+        Returns:
+            AssignmentResult chứa session_id & toàn bộ kết quả phân công.
+        """
+        warnings: list[str] = []
+
+        # Phase 0: Lấy dữ liệu từ DB
+        if progress_cb:
+            progress_cb(5, "Đang tải dữ liệu...")
+
+        all_supervisors = supervisor_repo.get_many(conn, limit=meta.m)
+        all_rooms = room_repo.get_many(conn, limit=meta.n)
+
+        # Chuyển dict rows → entity objects
+        sup_map: dict[int, Supervisor] = {}
+        supervisors: list[Supervisor] = []
+        for row in all_supervisors:
+            s = Supervisor(
+                ma_gv=row['ma_gv'],
+                ho_ten=row['ho_ten'],
+                ngay_sinh=row.get('ngay_sinh'),
+                don_vi=row.get('don_vi'),
+                db_id=row['id'],
+            )
+            supervisors.append(s)
+            sup_map[s.db_id] = s
+
+        rooms: list[Room] = []
+        for row in all_rooms:
+            r = Room(
+                ma_phong=row['ma_phong'],
+                ghi_chu=row.get('ghi_chu'),
+                db_id=row['id'],
+            )
+            rooms.append(r)
+
+        room_sups = supervisors[:2 * meta.n]
+        hallway_sups = supervisors[2 * meta.n:]
+
+        s_hallway = len(hallway_sups)
+
+        # Tạo session record
+        session_id = session_repo.create(conn, {
+            'session_label': meta.session_label,
+            'institution_name': meta.institution_name,
+            'institution_unit': meta.institution_unit,
+            'm_requested': meta.m,
+            'n_requested': meta.n,
+            's_hallway': s_hallway,
+            'hallway_mode': 'NONE',  # sẽ update sau
+            'too_many_warn': meta.m > 5 * meta.n,
+            'warnings': warnings,
+        })
+
+        # Phase 1: Phân công phòng
+        if progress_cb:
+            progress_cb(10, "Đang phân công phòng...")
+
+        room_assignments, w1 = self.assign_rooms(room_sups, rooms, conn)
+        warnings.extend(w1)
+
+        if progress_cb:
+            progress_cb(50, "Đang phân công giám sát hành lang...")
+
+        # Phase 2: Phân công hành lang
+        hallway_assignments, hallway_mode, w2 = self.assign_hallway(
+            hallway_sups, rooms, conn,
+        )
+        warnings.extend(w2)
+
+        if progress_cb:
+            progress_cb(80, "Đang lưu kết quả...")
+
+        # Phase 3: Persist
+        self.persist(conn, session_id, room_assignments, hallway_assignments)
+
+        # Cập nhật session status + hallway_mode
+        session_repo.update_status(conn, session_id, 'done', warnings)
+        conn.execute(
+            "UPDATE sessions SET hallway_mode = ? WHERE id = ?",
+            (hallway_mode, session_id),
+        )
+        conn.commit()
+
+        if progress_cb:
+            progress_cb(90, "Hoàn tất phân công")
+
+        return AssignmentResult(
+            session_id=session_id,
+            room_assignments=room_assignments,
+            hallway_assignments=hallway_assignments,
+            warnings=warnings,
+        )

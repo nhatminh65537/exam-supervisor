@@ -6,6 +6,8 @@ Public API:
                             room_ids_json, display_label)
 - insert_hallway_history(conn, supervisor_id, room_id, session_id)
 - insert_hallway_pair(conn, sup_a_id, sup_b_id, session_id)
+- has_history(conn, supervisor_id, room_id) → bool   (C4 check)
+- has_pair_history(conn, sup_a_id, sup_b_id) → bool  (C5 check)
 - insert_all(conn, session_id: int, hallway_assignments: list[dict])
 - get_by_session(conn, session_id: int) → list[dict]
 """
@@ -53,6 +55,32 @@ def insert_hallway_pair(conn: sqlite3.Connection, sup_a_id: int,
            VALUES (?, ?, ?)""",
         (a, b, session_id)
     )
+
+
+def has_history(conn: sqlite3.Connection, supervisor_id: int,
+                room_id: int) -> bool:
+    """
+    C4 check: supervisor này đã từng giám sát hành lang phòng này chưa?
+    """
+    row = conn.execute(
+        "SELECT 1 FROM hallway_room_history WHERE supervisor_id = ? AND room_id = ? LIMIT 1",
+        (supervisor_id, room_id)
+    ).fetchone()
+    return row is not None
+
+
+def has_pair_history(conn: sqlite3.Connection, sup_a_id: int,
+                     sup_b_id: int) -> bool:
+    """
+    C5 check: cặp (a, b) đã từng giám sát hành lang chung chưa?
+    Luôn dùng canonical ordering: sup_a_id < sup_b_id.
+    """
+    a, b = (sup_a_id, sup_b_id) if sup_a_id < sup_b_id else (sup_b_id, sup_a_id)
+    row = conn.execute(
+        "SELECT 1 FROM hallway_pairs WHERE sup_a_id = ? AND sup_b_id = ? LIMIT 1",
+        (a, b)
+    ).fetchone()
+    return row is not None
 
 
 def insert_all(conn: sqlite3.Connection, session_id: int,
