@@ -28,6 +28,7 @@ from server.handlers import (
     AssignHandler,
     DownloadHandler,
     StatusHandler,
+    ResetHandler,
 )
 from server.repository.db import init_db
 from shared.protocol import (
@@ -37,6 +38,7 @@ from shared.protocol import (
     CMD_ASSIGN,
     CMD_DOWNLOAD,
     CMD_STATUS,
+    CMD_RESET,
     RC_ERR_SERVER,
     ConnectionClosedError,
 )
@@ -52,6 +54,7 @@ HANDLER_MAP: dict[bytes, type] = {
     CMD_ASSIGN:   AssignHandler,
     CMD_DOWNLOAD: DownloadHandler,
     CMD_STATUS:   StatusHandler,
+    CMD_RESET:    ResetHandler,
 }
 
 # ── Logger (set up in main()) ───────────────────────────────────────────────

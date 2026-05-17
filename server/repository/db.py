@@ -54,3 +54,55 @@ def get_conn(db_path: str) -> sqlite3.Connection:
         _local.connections[thread_id] = conn
 
     return _local.connections[thread_id]
+
+
+# Thứ tự xóa quan trọng: bảng phụ thuộc xóa trước, bảng gốc xóa sau,
+# để không vi phạm ràng buộc FOREIGN KEY khi PRAGMA foreign_keys = ON.
+_RESET_TABLES_ORDER = (
+    'result_files',
+    'hallway_pairs',
+    'hallway_room_history',
+    'hallway_assignments',
+    'assignment_pairs',
+    'supervisor_room_history',
+    'room_assignments',
+    'sessions',
+    'upload_logs',
+    'rooms',
+    'supervisors',
+)
+
+
+def reset_all(conn: sqlite3.Connection) -> dict:
+    """Xóa toàn bộ dữ liệu trong DB, đưa hệ thống về trạng thái ban đầu.
+
+    Giữ nguyên schema (CREATE TABLE), chỉ xóa rows và reset AUTOINCREMENT
+    counter để id quay về 1 ở lần insert kế tiếp.
+
+    Args:
+        conn: Connection tới SQLite.
+
+    Returns:
+        Dict {table_name: rows_deleted} — số bản ghi đã xóa ở mỗi bảng.
+    """
+    counts: dict[str, int] = {}
+    try:
+        conn.execute("BEGIN")
+
+        for table in _RESET_TABLES_ORDER:
+            cur = conn.execute(f"DELETE FROM {table}")
+            counts[table] = cur.rowcount if cur.rowcount >= 0 else 0
+
+        # Reset AUTOINCREMENT counter (bảng sqlite_sequence chỉ tồn tại
+        # nếu có ít nhất 1 bảng đã từng AUTOINCREMENT).
+        try:
+            conn.execute("DELETE FROM sqlite_sequence")
+        except sqlite3.OperationalError:
+            pass
+
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    return counts

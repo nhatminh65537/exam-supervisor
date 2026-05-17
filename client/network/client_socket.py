@@ -23,6 +23,7 @@ from shared.protocol import (
     CMD_UPLOAD,
     CMD_ASSIGN,
     CMD_DOWNLOAD,
+    CMD_RESET,
     CMD_CHUNK,
     CMD_END,
     CMD_PROGRESS,
@@ -460,6 +461,76 @@ class ExamClient:
         except FileNotFoundError as e:
             if on_error:
                 on_error(f"Không thể ghi file: {e}")
+        except (ConnectionClosedError, ConnectionError, ProtocolError) as e:
+            if on_error:
+                on_error(f"Lỗi kết nối: {e}")
+        except RuntimeError as e:
+            if on_error:
+                on_error(str(e))
+        except Exception as e:
+            if on_error:
+                on_error(f"Lỗi không xác định: {e}")
+        finally:
+            if sock:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+
+    # ── Reset DB ─────────────────────────────────────────────────────────
+
+    def reset_async(
+        self,
+        on_success: callable = None,
+        on_error: callable = None,
+    ) -> None:
+        """Gửi lệnh RSET yêu cầu server xóa toàn bộ dữ liệu DB.
+
+        Args:
+            on_success: Callback(payload: dict) — gọi khi reset thành công.
+                        payload chứa {'message', 'deleted', 'total'}.
+            on_error: Callback(error_msg: str) — gọi khi thất bại.
+        """
+        thread = threading.Thread(
+            target=self._reset,
+            args=(on_success, on_error),
+            daemon=True,
+        )
+        thread.start()
+
+    def _reset(self, on_success, on_error):
+        """Internal: thực thi reset DB."""
+        sock = None
+        try:
+            sock = self._create_socket()
+            if sock is None:
+                raise ConnectionError(
+                    f"Không thể kết nối đến {self._host}:{self._port}"
+                )
+
+            send_frame(sock, CMD_RESET, {})
+
+            cmd, payload = recv_frame(sock)
+
+            if cmd == b'RESP':
+                raise RuntimeError(
+                    payload.get('message', 'Server từ chối reset.')
+                )
+
+            if cmd != CMD_RESET:
+                raise ProtocolError(
+                    f"Phản hồi không mong đợi: {cmd!r}"
+                )
+
+            rc = payload.get('rc', '')
+            if rc not in (RC_OK, RC_WARN):
+                raise RuntimeError(
+                    payload.get('message', f"Server báo lỗi: {rc}")
+                )
+
+            if on_success:
+                on_success(payload)
+
         except (ConnectionClosedError, ConnectionError, ProtocolError) as e:
             if on_error:
                 on_error(f"Lỗi kết nối: {e}")

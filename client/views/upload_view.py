@@ -81,6 +81,18 @@ class UploadView(ctk.CTkFrame):
             command=self.controller.on_choose_file,
         )
         self._choose_btn.grid(row=0, column=1)
+
+        # Nút Reset DB — đặt cạnh "Chọn file", màu đỏ để tránh bấm nhầm
+        self._reset_btn = ctk.CTkButton(
+            file_frame,
+            text="\U0001F5D1 Reset DB",
+            width=110,
+            height=36,
+            fg_color="#B00020",
+            hover_color="#7F0017",
+            command=self.controller.on_reset,
+        )
+        self._reset_btn.grid(row=0, column=2, padx=(8, 0))
         current_row += 1
 
         # ── Upload button ───────────────────────────────────────────────
@@ -285,6 +297,7 @@ class UploadView(ctk.CTkFrame):
             self._progress_bar.grid()
             self._progress_label.grid()
             self._choose_btn.configure(state="disabled")
+            self._reset_btn.configure(state="disabled")
             self._upload_btn.configure(
                 text="\u23F3 Đang upload...", state="disabled"
             )
@@ -295,9 +308,45 @@ class UploadView(ctk.CTkFrame):
         else:
             self._hide_progress()
             self._choose_btn.configure(state="normal")
+            self._reset_btn.configure(state="normal")
             self._upload_btn.configure(
                 text="\u2B06 Upload lên Server", state="normal"
             )
+
+    def set_resetting(self, resetting: bool) -> None:
+        """Bật/tắt trạng thái đang reset DB.
+
+        Args:
+            resetting: True để disable các nút trong lúc gửi RSET.
+        """
+        if resetting:
+            self._choose_btn.configure(state="disabled")
+            self._upload_btn.configure(state="disabled")
+            self._next_btn.configure(state="disabled")
+            self._reset_btn.configure(
+                text="⏳ Đang reset...", state="disabled"
+            )
+            self._status_label.configure(
+                text="Đang reset DB...", text_color="gray"
+            )
+        else:
+            self._choose_btn.configure(state="normal")
+            self._upload_btn.configure(state="normal")
+            self._reset_btn.configure(
+                text="\U0001F5D1 Reset DB", state="normal"
+            )
+
+    def reset_ui(self) -> None:
+        """Đưa toàn bộ UI trở lại trạng thái 'mới' sau khi reset DB thành công."""
+        self._filepath_entry.configure(state="normal")
+        self._filepath_entry.delete(0, "end")
+        self._filepath_entry.configure(state="disabled")
+
+        for widget in self._preview_inner.winfo_children():
+            widget.destroy()
+
+        self._clear_status()
+        self._hide_progress()
 
     def update_progress(self, pct: int, msg: str) -> None:
         """Cập nhật thanh tiến độ upload.

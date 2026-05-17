@@ -91,6 +91,42 @@ class UploadController:
         """Chuyển sang màn hình AssignView."""
         self.window.show_frame("AssignView")
 
+    def on_reset(self) -> None:
+        """Xác nhận và gửi lệnh RSET để xóa toàn bộ dữ liệu DB."""
+        from tkinter import messagebox
+
+        if not self.client.is_connected():
+            self.view.show_error(
+                "Chưa kết nối đến server. Không thể reset."
+            )
+            return
+
+        confirmed = messagebox.askyesno(
+            title="Xác nhận Reset DB",
+            message=(
+                "Bạn có chắc chắn muốn XÓA TOÀN BỘ dữ liệu trên server?\n\n"
+                "Toàn bộ cán bộ, phòng thi, ca thi, lịch sử phân công và "
+                "file kết quả sẽ bị xóa vĩnh viễn.\n\n"
+                "Hành động này KHÔNG thể hoàn tác."
+            ),
+            icon="warning",
+            default="no",
+        )
+        if not confirmed:
+            return
+
+        self.upload_done = False
+        self.view.set_resetting(True)
+
+        self.client.reset_async(
+            on_success=lambda payload: self.view.after(
+                0, lambda: self._on_reset_success(payload)
+            ),
+            on_error=lambda err: self.view.after(
+                0, lambda: self._on_reset_error(err)
+            ),
+        )
+
     # ── Private: callbacks từ background thread ─────────────────────────
 
     def _on_upload_success(self, result: UploadResult) -> None:
@@ -133,6 +169,21 @@ class UploadController:
         """
         self.view.set_uploading(False)
         self.view.show_error(f"Lỗi upload: {error_msg}")
+
+    def _on_reset_success(self, payload: dict) -> None:
+        """Xử lý khi reset DB thành công. Được gọi từ main thread."""
+        self.view.set_resetting(False)
+        self.view.reset_ui()
+        self._selected_filepath = ""
+
+        total = payload.get('total', 0)
+        message = payload.get('message') or f"Đã reset DB ({total} bản ghi đã xóa)."
+        self.view.show_stats(f"✓ {message}")
+
+    def _on_reset_error(self, error_msg: str) -> None:
+        """Xử lý khi reset DB thất bại. Được gọi từ main thread."""
+        self.view.set_resetting(False)
+        self.view.show_error(f"Lỗi reset: {error_msg}")
 
     def _show_preview(self, filepath: str) -> None:
         """Đọc file XLSX và hiển thị preview 5 dòng đầu mỗi sheet.
