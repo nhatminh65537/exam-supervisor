@@ -57,6 +57,7 @@ class AssignResult:
     """
     ok: bool = False
     session_id: int = 0
+    session_number: int = 0
     phancong_result_id: int = 0
     giamsat_result_id: int = 0
     warnings: list = field(default_factory=list)

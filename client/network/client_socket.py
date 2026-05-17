@@ -338,6 +338,7 @@ class ExamClient:
                     result = AssignResult(
                         ok=(rc in (RC_OK, RC_WARN)),
                         session_id=frame_payload.get('session_id', 0),
+                        session_number=frame_payload.get('session_number', 0),
                         phancong_result_id=frame_payload.get('phancong_result_id', 0),
                         giamsat_result_id=frame_payload.get('giamsat_result_id', 0),
                         warnings=collected_warnings + frame_payload.get('warnings', []),

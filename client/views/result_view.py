@@ -104,7 +104,7 @@ class ResultView(ctk.CTkFrame):
         # ── Download buttons ────────────────────────────────────────────
         self._btn_dl_phancong = ctk.CTkButton(
             self,
-            text="⬇ Tải DANHSACHPHANCONG.xlsx",
+            text="⬇ Tải danh sách phân công",
             font=ctk.CTkFont(size=14),
             height=40,
             command=self._on_download_phancong,
@@ -115,7 +115,7 @@ class ResultView(ctk.CTkFrame):
 
         self._btn_dl_giamsat = ctk.CTkButton(
             self,
-            text="⬇ Tải DANHSACHGIAMSAT.xlsx",
+            text="⬇ Tải danh sách giám sát",
             font=ctk.CTkFont(size=14),
             height=40,
             command=self._on_download_giamsat,
@@ -264,7 +264,7 @@ class ResultView(ctk.CTkFrame):
     # ── Download handlers ───────────────────────────────────────────────
 
     def _on_download_phancong(self) -> None:
-        """Xử lý tải file DANHSACHPHANCONG.xlsx."""
+        """Xử lý tải file DANHSACHPHANCONGCA{N}.xlsx."""
         if not self._result or not self._result.phancong_result_id:
             messagebox.showwarning(
                 "Không có dữ liệu",
@@ -272,11 +272,13 @@ class ResultView(ctk.CTkFrame):
             )
             return
 
+        sn = self._result.session_number or self._result.session_id or 1
+        default_name = f"DANHSACHPHANCONGCA{sn}.xlsx"
         save_path = ctk.filedialog.asksaveasfilename(
             defaultextension=".xlsx",
-            initialfile="DANHSACHPHANCONG.xlsx",
+            initialfile=default_name,
             filetypes=[("Excel", "*.xlsx")],
-            title="Lưu DANHSACHPHANCONG.xlsx",
+            title=f"Lưu {default_name}",
         )
         if not save_path:
             return  # Người dùng huỷ
@@ -290,15 +292,15 @@ class ResultView(ctk.CTkFrame):
             result_id=self._result.phancong_result_id,
             save_path=save_path,
             on_success=lambda: self.after(0, lambda: self._on_download_done(
-                "DANHSACHPHANCONG.xlsx", save_path
+                default_name, save_path
             )),
             on_error=lambda e: self.after(0, lambda: self._on_download_error(
-                "DANHSACHPHANCONG.xlsx", e
+                default_name, e
             )),
         )
 
     def _on_download_giamsat(self) -> None:
-        """Xử lý tải file DANHSACHGIAMSAT.xlsx."""
+        """Xử lý tải file DANHSACHGIAMSATCA{N}.xlsx."""
         if not self._result or not self._result.giamsat_result_id:
             messagebox.showwarning(
                 "Không có dữ liệu",
@@ -306,11 +308,13 @@ class ResultView(ctk.CTkFrame):
             )
             return
 
+        sn = self._result.session_number or self._result.session_id or 1
+        default_name = f"DANHSACHGIAMSATCA{sn}.xlsx"
         save_path = ctk.filedialog.asksaveasfilename(
             defaultextension=".xlsx",
-            initialfile="DANHSACHGIAMSAT.xlsx",
+            initialfile=default_name,
             filetypes=[("Excel", "*.xlsx")],
-            title="Lưu DANHSACHGIAMSAT.xlsx",
+            title=f"Lưu {default_name}",
         )
         if not save_path:
             return
@@ -324,10 +328,10 @@ class ResultView(ctk.CTkFrame):
             result_id=self._result.giamsat_result_id,
             save_path=save_path,
             on_success=lambda: self.after(0, lambda: self._on_download_done(
-                "DANHSACHGIAMSAT.xlsx", save_path
+                default_name, save_path
             )),
             on_error=lambda e: self.after(0, lambda: self._on_download_error(
-                "DANHSACHGIAMSAT.xlsx", e
+                default_name, e
             )),
         )
 
@@ -340,12 +344,12 @@ class ResultView(ctk.CTkFrame):
         # Khôi phục nút
         if filename.startswith("DANHSACHPHANCONG"):
             self._btn_dl_phancong.configure(
-                text="⬇ Tải DANHSACHPHANCONG.xlsx",
+                text="⬇ Tải danh sách phân công",
                 state="normal",
             )
         else:
             self._btn_dl_giamsat.configure(
-                text="⬇ Tải DANHSACHGIAMSAT.xlsx",
+                text="⬇ Tải danh sách giám sát",
                 state="normal",
             )
 
@@ -358,12 +362,12 @@ class ResultView(ctk.CTkFrame):
         # Khôi phục nút
         if filename.startswith("DANHSACHPHANCONG"):
             self._btn_dl_phancong.configure(
-                text="⬇ Tải DANHSACHPHANCONG.xlsx",
+                text="⬇ Tải danh sách phân công",
                 state="normal",
             )
         else:
             self._btn_dl_giamsat.configure(
-                text="⬇ Tải DANHSACHGIAMSAT.xlsx",
+                text="⬇ Tải danh sách giám sát",
                 state="normal",
             )
 

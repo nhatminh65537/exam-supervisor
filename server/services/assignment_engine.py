@@ -270,7 +270,7 @@ class AssignmentEngine:
         monitors: list[Supervisor],
         rooms: list[Room],
         conn,
-    ) -> tuple[list[HallwayAssignment], str, list[str]]:
+    ) -> tuple[list[HallwayAssignment], str, list[str], list[tuple[int, int]]]:
         """Phân công giám sát hành lang — hybrid theo s và n.
 
         Args:
@@ -279,11 +279,14 @@ class AssignmentEngine:
             conn: SQLite connection.
 
         Returns:
-            (assignments, mode, warnings) — mode ∈ {'A','B','NONE'}.
+            (assignments, mode, warnings, pairs)
+            - mode ∈ {'A','B','NONE'}
+            - pairs: list (a_id, b_id) các cặp THẬT SỰ cùng giám sát 1 phòng
+                     (mode A trả [], mode B trả pairs trong cùng group).
         """
         s, n = len(monitors), len(rooms)
         if s == 0:
-            return [], 'NONE', ["Không có cán bộ giám sát hành lang (s=0)"]
+            return [], 'NONE', ["Không có cán bộ giám sát hành lang (s=0)"], []
 
         if s < n:
             return self._assign_hallway_mode_a(monitors, rooms, conn)
@@ -298,10 +301,17 @@ class AssignmentEngine:
         monitors: list[Supervisor],
         rooms: list[Room],
         conn,
-    ) -> tuple[list[HallwayAssignment], str, list[str]]:
-        """1 người canh 1 dãy phòng. Chỉ check C4 (không lặp phòng)."""
+    ) -> tuple[list[HallwayAssignment], str, list[str], list[tuple[int, int]]]:
+        """1 người canh 1 dãy phòng. Chỉ check C4 (không lặp phòng).
+
+        Mode A không phát sinh cặp 'cùng giám sát 1 phòng' → pairs = [].
+        """
         s, n = len(monitors), len(rooms)
         base, extra = n // s, n % s   # extra dãy đầu có +1 phòng
+
+        # Sort rooms theo ma_phong (numeric nếu có thể) để dãy "Từ X đến Y"
+        # phản ánh đúng phòng liên tiếp.
+        sorted_rooms = self._sort_rooms_for_segmentation(rooms)
 
         for _ in range(self.HALLWAY_MAX_ATTEMPTS):
             shuffled = monitors.copy()
@@ -311,7 +321,7 @@ class AssignmentEngine:
             segments, idx = [], 0
             for i in range(s):
                 size = base + (1 if i < extra else 0)
-                segments.append(rooms[idx:idx + size])
+                segments.append(sorted_rooms[idx:idx + size])
                 idx += size
 
             ok, result = True, []
@@ -330,17 +340,17 @@ class AssignmentEngine:
                 ))
 
             if ok:
-                return result, 'A', []
+                return result, 'A', [], []
 
         # Fallback: relaxed — giữ phân bổ, bỏ qua C4 với warning
-        return self._hallway_mode_a_relaxed(monitors, rooms, conn)
+        return self._hallway_mode_a_relaxed(monitors, sorted_rooms, conn)
 
     def _hallway_mode_a_relaxed(
         self,
         monitors: list[Supervisor],
         rooms: list[Room],
         conn,
-    ) -> tuple[list[HallwayAssignment], str, list[str]]:
+    ) -> tuple[list[HallwayAssignment], str, list[str], list[tuple[int, int]]]:
         """Mode A relaxed: bỏ qua C4, gán dãy phòng cho từng monitor."""
         s, n = len(monitors), len(rooms)
         base, extra = n // s, n % s
@@ -367,7 +377,18 @@ class AssignmentEngine:
             "hoàn toàn mới sau 100 lần thử. Một số cán bộ có thể giám sát "
             "lại phòng đã từng giám sát."
         ]
-        return result, 'A', warnings
+        return result, 'A', warnings, []
+
+    def _sort_rooms_for_segmentation(self, rooms: list[Room]) -> list[Room]:
+        """Sort rooms để cắt dãy 'liên tiếp' có ý nghĩa.
+
+        Ưu tiên sort theo ma_phong numeric; nếu có phòng không phải số,
+        giữ nguyên order ban đầu (sort ổn định theo string).
+        """
+        try:
+            return sorted(rooms, key=lambda r: int(r.ma_phong))
+        except (ValueError, TypeError):
+            return sorted(rooms, key=lambda r: r.ma_phong)
 
     # ----------------------------------------------------------------
     # Mode B: nhiều người / 1 phòng (s >= n)
@@ -378,8 +399,12 @@ class AssignmentEngine:
         monitors: list[Supervisor],
         rooms: list[Room],
         conn,
-    ) -> tuple[list[HallwayAssignment], str, list[str]]:
-        """Nhiều người cùng giám sát 1 phòng. Check C4 + C5."""
+    ) -> tuple[list[HallwayAssignment], str, list[str], list[tuple[int, int]]]:
+        """Nhiều người cùng giám sát 1 phòng. Check C4 + C5.
+
+        Trả thêm pairs = list (a_id, b_id) các cặp trong CÙNG phòng,
+        để caller ghi đúng C5 (không ghi nhiễu cặp ở phòng khác).
+        """
         s, n = len(monitors), len(rooms)
         base, extra = s // n, s % n   # extra phòng đầu có +1 người
 
@@ -389,6 +414,7 @@ class AssignmentEngine:
 
             result, idx, ok = [], 0, True
             used_pairs: set[tuple[int, int]] = set()
+            pairs_in_session: list[tuple[int, int]] = []
 
             for i, room in enumerate(rooms):
                 count = base + (1 if i < extra else 0)
@@ -404,6 +430,7 @@ class AssignmentEngine:
                     break
 
                 # C5: cặp cùng phòng không lặp (chỉ khi count >= 2)
+                room_pairs: list[tuple[int, int]] = []
                 for ii in range(len(group)):
                     for jj in range(ii + 1, len(group)):
                         a, b = group[ii], group[jj]
@@ -414,10 +441,13 @@ class AssignmentEngine:
                             ok = False
                             break
                         used_pairs.add(pk)
+                        room_pairs.append(pk)
                     if not ok:
                         break
                 if not ok:
                     break
+
+                pairs_in_session.extend(room_pairs)
 
                 # Tạo 1 HallwayAssignment / cán bộ (cùng phòng)
                 for m in group:
@@ -428,7 +458,7 @@ class AssignmentEngine:
                     ))
 
             if ok:
-                return result, 'B', []
+                return result, 'B', [], pairs_in_session
 
         # Fallback relaxed
         return self._hallway_mode_b_relaxed(monitors, rooms, conn)
@@ -438,7 +468,7 @@ class AssignmentEngine:
         monitors: list[Supervisor],
         rooms: list[Room],
         conn,
-    ) -> tuple[list[HallwayAssignment], str, list[str]]:
+    ) -> tuple[list[HallwayAssignment], str, list[str], list[tuple[int, int]]]:
         """Mode B relaxed: bỏ qua C5 (cho phép lặp cặp), vẫn giữ C4."""
         s, n = len(monitors), len(rooms)
         base, extra = s // n, s % n
@@ -447,10 +477,19 @@ class AssignmentEngine:
         random.shuffle(shuffled)
 
         result, idx = [], 0
+        pairs_in_session: list[tuple[int, int]] = []
         for i, room in enumerate(rooms):
             count = base + (1 if i < extra else 0)
             group = shuffled[idx:idx + count]
             idx += count
+
+            # Vẫn ghi pairs trong cùng phòng để C5 cập nhật đúng
+            for ii in range(len(group)):
+                for jj in range(ii + 1, len(group)):
+                    a, b = group[ii], group[jj]
+                    pairs_in_session.append(
+                        (min(a.db_id, b.db_id), max(a.db_id, b.db_id))
+                    )
 
             for m in group:
                 result.append(HallwayAssignment(
@@ -464,7 +503,7 @@ class AssignmentEngine:
             "hoàn toàn mới sau 100 lần thử. Một số cặp cán bộ có thể đã "
             "từng giám sát chung."
         ]
-        return result, 'B', warnings
+        return result, 'B', warnings, pairs_in_session
 
     # ----------------------------------------------------------------
     # _build_display_label
@@ -499,6 +538,7 @@ class AssignmentEngine:
         session_id: int,
         room_assignments: list[RoomAssignment],
         hallway_assignments: list[HallwayAssignment],
+        hallway_pairs: list[tuple[int, int]] | None = None,
     ) -> None:
         """Ghi kết quả phân công phòng + hành lang vào DB.
 
@@ -507,6 +547,8 @@ class AssignmentEngine:
             session_id: ID của session vừa tạo.
             room_assignments: Kết quả từ assign_rooms().
             hallway_assignments: Kết quả từ assign_hallway().
+            hallway_pairs: Các cặp THỰC SỰ cùng giám sát 1 phòng (mode B).
+                           Mode A → [] hoặc None.
         """
         # Persist room assignments
         ra_dicts = [
@@ -528,7 +570,7 @@ class AssignmentEngine:
             }
             for a in hallway_assignments
         ]
-        hallway_repo.insert_all(conn, session_id, ha_dicts)
+        hallway_repo.insert_all(conn, session_id, ha_dicts, hallway_pairs)
 
     # ----------------------------------------------------------------
     # assign — orchestrate toàn bộ flow (TASK-08)
@@ -612,8 +654,8 @@ class AssignmentEngine:
                 progress_cb(50, "Đang phân công giám sát hành lang...")
 
             # Phase 2: Phân công hành lang
-            hallway_assignments, hallway_mode, w2 = self.assign_hallway(
-                hallway_sups, rooms, conn,
+            hallway_assignments, hallway_mode, w2, hallway_pairs = (
+                self.assign_hallway(hallway_sups, rooms, conn)
             )
             warnings.extend(w2)
 
@@ -621,7 +663,11 @@ class AssignmentEngine:
                 progress_cb(80, "Đang lưu kết quả...")
 
             # Phase 3: Persist
-            self.persist(conn, session_id, room_assignments, hallway_assignments)
+            self.persist(
+                conn, session_id,
+                room_assignments, hallway_assignments,
+                hallway_pairs=hallway_pairs,
+            )
 
             # Cập nhật session status + hallway_mode
             session_repo.update_status(conn, session_id, 'done', warnings)

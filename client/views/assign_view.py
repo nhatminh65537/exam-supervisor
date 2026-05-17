@@ -20,6 +20,12 @@ from client.controllers.assign_controller import AssignController
 class AssignView(ctk.CTkFrame):
     """Màn hình 2: Nhập tham số và yêu cầu phân công."""
 
+    DEFAULT_M = "500"
+    DEFAULT_N = "200"
+    DEFAULT_UNIT = "Đại học Bách khoa Đà Nẵng"
+    DEFAULT_DEPT = "Khoa Công nghệ Thông tin"
+    DEFAULT_SESSION = "Học kỳ 2 — Năm học 2024-2025"
+
     def __init__(self, parent, main_window):
         super().__init__(parent, fg_color="transparent")
         self.main_window = main_window
@@ -27,6 +33,7 @@ class AssignView(ctk.CTkFrame):
         self._metadata = {}  # Lưu metadata để dùng lại khi "Tạo ca tiếp theo"
 
         self._build_ui()
+        self._apply_defaults()
 
     # ── Build UI ────────────────────────────────────────────────────────
 
@@ -204,7 +211,7 @@ class AssignView(ctk.CTkFrame):
         self.back_btn.configure(state="normal")
 
     def reset(self):
-        """Reset toàn bộ form về trạng thái ban đầu."""
+        """Reset toàn bộ form về trạng thái ban đầu (giữ defaults)."""
         self.m_entry.delete(0, "end")
         self.n_entry.delete(0, "end")
         self.unit_entry.delete(0, "end")
@@ -214,3 +221,14 @@ class AssignView(ctk.CTkFrame):
         self.show_progress(False)
         self.set_progress(0)
         self._metadata = {}
+        self._apply_defaults()
+
+    def _apply_defaults(self):
+        """Pre-fill các giá trị mặc định khi mở form lần đầu / reset."""
+        self.m_entry.insert(0, self.DEFAULT_M)
+        self.n_entry.insert(0, self.DEFAULT_N)
+        self.unit_entry.insert(0, self.DEFAULT_UNIT)
+        self.dept_entry.insert(0, self.DEFAULT_DEPT)
+        self.session_entry.insert(0, self.DEFAULT_SESSION)
+        # Trigger validation để bật/tắt nút Assign theo m/n mặc định
+        self.controller.on_mn_changed()

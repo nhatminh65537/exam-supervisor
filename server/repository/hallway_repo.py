@@ -84,7 +84,8 @@ def has_pair_history(conn: sqlite3.Connection, sup_a_id: int,
 
 
 def insert_all(conn: sqlite3.Connection, session_id: int,
-               hallway_assignments: list[dict]) -> None:
+               hallway_assignments: list[dict],
+               pairs: list[tuple[int, int]] | None = None) -> None:
     """
     Ghi toàn bộ kết quả phân công hành lang trong 1 transaction.
 
@@ -96,15 +97,16 @@ def insert_all(conn: sqlite3.Connection, session_id: int,
         },
         ...
     ]
+    pairs: Danh sách (sup_a_id, sup_b_id) thật sự cùng giám sát 1 phòng.
+           Mode A → None hoặc [] (không người nào cùng phòng).
+           Mode B → list các cặp trong cùng group.
 
     Đồng thời ghi hallway_room_history (C4) cho từng room_id,
-    và hallway_pairs (C5) nếu mode B (nhiều người giám sát cùng dãy phòng).
+    và hallway_pairs (C5) chỉ cho các cặp được caller cung cấp.
 
     Nếu có lỗi giữa chừng, toàn bộ transaction bị rollback.
     """
     try:
-        sup_ids = []
-
         for ha in hallway_assignments:
             sup_id = ha['supervisor_id']
             room_ids = ha['room_ids']
@@ -115,12 +117,9 @@ def insert_all(conn: sqlite3.Connection, session_id: int,
             for room_id in room_ids:
                 insert_hallway_history(conn, sup_id, room_id, session_id)
 
-            sup_ids.append(sup_id)
-
-        # Ghi hallway_pairs (C5): tất cả các cặp giám sát cùng session
-        for i in range(len(sup_ids)):
-            for j in range(i + 1, len(sup_ids)):
-                insert_hallway_pair(conn, sup_ids[i], sup_ids[j], session_id)
+        # Ghi hallway_pairs (C5): chỉ các cặp cùng phòng do caller xác định.
+        for a, b in pairs or []:
+            insert_hallway_pair(conn, a, b, session_id)
 
         conn.commit()
     except Exception:

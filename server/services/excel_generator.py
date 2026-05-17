@@ -27,12 +27,15 @@ PHANCONG_ROWS_PER_ROOM = 2       # GT1 + GT2
 ROOMS_PER_PAGE_PHANCONG = ROWS_PER_PAGE // PHANCONG_ROWS_PER_ROOM   # = 15
 HEADER_ROWS = 8                  # số dòng header block (trước bảng data)
 
-# Column widths
+# Column widths — chia sao cho header trái (tên trường) và phải (Quốc hiệu)
+# có pixel width ≈ nhau → "gấp đôi giấy".
+# Phân công: A:C = 6+14+30 = 50 ; D:F = 12+12+26 = 50
+# Giám sát:  A:C = 6+14+30 = 50 ; D    = 50
 COL_WIDTH_STT       = 6
 COL_WIDTH_MA_GV     = 14
 COL_WIDTH_HO_TEN    = 30
-COL_WIDTH_GT        = 8
-COL_WIDTH_PHONG     = 12
+COL_WIDTH_GT        = 12   # cũ 8 — tăng để nửa phải đủ rộng cho Quốc hiệu 1 dòng
+COL_WIDTH_PHONG     = 26   # cũ 12 — tăng để D+E+F ≈ A+B+C
 COL_WIDTH_PHONG_GS  = 50   # cột "Phòng thi được giám sát" rộng hơn
 
 # Style constants
@@ -51,6 +54,8 @@ FONT_UNDERLINE = Font(name='Times New Roman', size=11, underline='single')
 ALIGN_CENTER = Alignment(horizontal='center', vertical='center', wrap_text=True)
 ALIGN_LEFT = Alignment(horizontal='left', vertical='center', wrap_text=True)
 ALIGN_RIGHT = Alignment(horizontal='right', vertical='center', wrap_text=True)
+# Header dòng 1-2 (tên trường / khoa / Quốc hiệu) — KHÔNG wrap để giữ 1 dòng
+ALIGN_CENTER_NOWRAP = Alignment(horizontal='center', vertical='center', wrap_text=False)
 
 
 class ExcelGenerator:
@@ -74,7 +79,10 @@ class ExcelGenerator:
             ws = wb.create_sheet(f"Trang {i + 1}")
             self._write_header(
                 ws, meta, session_number,
-                title="PHÂN CÔNG GIÁM THỊ COI THI, THƯ KÝ GỌI TÊN",
+                title="PHÂN CÔNG GIÁM THỊ COI THI",
+                left_range=('A', 'C'),
+                right_range=('D', 'F'),
+                title_range=('A', 'F'),
             )
             self._write_phancong_table(ws, page, start_row=HEADER_ROWS + 1)
             self._set_print_area(ws)
@@ -102,6 +110,9 @@ class ExcelGenerator:
             self._write_header(
                 ws, meta, session_number,
                 title="DANH SÁCH CÁN BỘ GIÁM SÁT HÀNH LANG",
+                left_range=('A', 'C'),
+                right_range=('D', 'D'),
+                title_range=('A', 'D'),
             )
             self._write_giamsat_table(ws, page, start_row=HEADER_ROWS + 1)
             self._set_print_area(ws)
@@ -119,71 +130,82 @@ class ExcelGenerator:
         meta: SessionMeta,
         session_number: int,
         title: str,
+        left_range: tuple[str, str],
+        right_range: tuple[str, str],
+        title_range: tuple[str, str],
     ):
         """Viết header block Quốc hiệu + Tiêu đề cho 1 sheet.
 
-        Row layout:
-            Row 1: (A:C) institution_name — (D:F) CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
-            Row 2: (A:C) institution_unit  — (D:F) Độc lập - Tự do - Hạnh phúc
-            Row 3: trống
-            Row 4: (A:F) title (bold, 13pt)
-            Row 5: (A:F) session_label (bold)
-            Row 6: (A:F) "Ca: {session_number}"
-            Row 7: trống
-            Row 8: bảng header (STT | Mã GV | Họ và tên | ...)
-        """
-        # Row 1
-        ws.merge_cells('A1:C1')
-        cell_left1 = ws['A1']
-        cell_left1.value = meta.institution_name or ''
-        cell_left1.font = FONT_BOLD
-        cell_left1.alignment = ALIGN_LEFT
+        *_range là (col_start, col_end) để merge — tuỳ file phân công (A-F)
+        hay giám sát (A-D), tránh tràn cột thừa làm lệch layout.
 
-        ws.merge_cells('D1:F1')
-        cell_right1 = ws['D1']
+        Row layout:
+            Row 1: institution_name (bold, center) — Quốc hiệu (bold, center)
+            Row 2: institution_unit  (center)      — Độc lập - Tự do - Hạnh phúc (underline, center)
+            Row 3: trống
+            Row 4: title (bold, 13pt, center)
+            Row 5: session_label (bold, center)
+            Row 6: "Ca: {session_number}" (bold, center)
+            Row 7: trống
+            Row 8: bảng header
+        """
+        l0, l1 = left_range
+        r0, r1 = right_range
+        t0, t1 = title_range
+
+        # Row 1: TÊN TRƯỜNG (in hoa, bold, center) — Quốc hiệu (bold, center).
+        # Cả 2 ô dùng wrap_text=False để giữ trên 1 dòng; cột đã đủ rộng.
+        ws.merge_cells(f'{l0}1:{l1}1')
+        cell_left1 = ws[f'{l0}1']
+        cell_left1.value = (meta.institution_name or '').upper()
+        cell_left1.font = FONT_BOLD
+        cell_left1.alignment = ALIGN_CENTER_NOWRAP
+
+        ws.merge_cells(f'{r0}1:{r1}1')
+        cell_right1 = ws[f'{r0}1']
         cell_right1.value = 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM'
         cell_right1.font = FONT_BOLD
-        cell_right1.alignment = ALIGN_RIGHT
+        cell_right1.alignment = ALIGN_CENTER_NOWRAP
 
-        # Row 2
-        ws.merge_cells('A2:C2')
-        cell_left2 = ws['A2']
+        # Row 2: tên khoa (center, nowrap) — Độc lập... (underline, center, nowrap)
+        ws.merge_cells(f'{l0}2:{l1}2')
+        cell_left2 = ws[f'{l0}2']
         cell_left2.value = meta.institution_unit or ''
         cell_left2.font = FONT_DEFAULT
-        cell_left2.alignment = ALIGN_LEFT
+        cell_left2.alignment = ALIGN_CENTER_NOWRAP
 
-        ws.merge_cells('D2:F2')
-        cell_right2 = ws['D2']
+        ws.merge_cells(f'{r0}2:{r1}2')
+        cell_right2 = ws[f'{r0}2']
         cell_right2.value = 'Độc lập - Tự do - Hạnh phúc'
         cell_right2.font = FONT_UNDERLINE
-        cell_right2.alignment = ALIGN_CENTER
+        cell_right2.alignment = ALIGN_CENTER_NOWRAP
 
-        # Row 3: empty (no content needed)
+        # Row 3: empty
 
         # Row 4: title
-        ws.merge_cells('A4:F4')
-        cell_title = ws['A4']
+        ws.merge_cells(f'{t0}4:{t1}4')
+        cell_title = ws[f'{t0}4']
         cell_title.value = title
         cell_title.font = FONT_BOLD_13
         cell_title.alignment = ALIGN_CENTER
 
         # Row 5: session_label
-        ws.merge_cells('A5:F5')
-        cell_label = ws['A5']
+        ws.merge_cells(f'{t0}5:{t1}5')
+        cell_label = ws[f'{t0}5']
         cell_label.value = meta.session_label or ''
         cell_label.font = FONT_BOLD
         cell_label.alignment = ALIGN_CENTER
 
         # Row 6: Ca
-        ws.merge_cells('A6:F6')
-        cell_ca = ws['A6']
+        ws.merge_cells(f'{t0}6:{t1}6')
+        cell_ca = ws[f'{t0}6']
         cell_ca.value = f"Ca: {session_number}"
         cell_ca.font = FONT_BOLD_12
         cell_ca.alignment = ALIGN_CENTER
 
         # Row 7: empty
 
-        # Set row heights for header area
+        # Row heights — row 1-2 không wrap nên cao chuẩn 1 dòng là đủ
         ws.row_dimensions[1].height = 20
         ws.row_dimensions[2].height = 20
         ws.row_dimensions[4].height = 22

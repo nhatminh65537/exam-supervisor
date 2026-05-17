@@ -101,7 +101,7 @@ class FeasibilityChecker:
             # EC-P6: s < n, mô hình A — mỗi người canh 1 dãy, dư phòng
             warnings.append(
                 f"Có {s} cán bộ giám sát hành lang cho {n} phòng: "
-                f"{n - s} phòng sẽ không có giám sát hành lang."
+                f"Trung bình mỗi người canh {n/s:.1f} phòng."
             )
         # s >= n: mô hình B (nhiều người / 1 phòng), không cần cảnh báo
 

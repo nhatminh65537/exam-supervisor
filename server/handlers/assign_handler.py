@@ -117,28 +117,38 @@ class AssignHandler(BaseHandler):
                                              result.session_id)
         sn = session_row['session_number'] if session_row else 1
 
+        phancong_filename = f"DANHSACHPHANCONGCA{sn}.xlsx"
+        giamsat_filename = f"DANHSACHGIAMSATCA{sn}.xlsx"
+
         phancong_bytes = gen.generate_phancong(
             result.room_assignments, meta, sn,
-        )
-        giamsat_bytes = gen.generate_giamsat(
-            result.hallway_assignments, meta, sn,
         )
 
         # ── Bước 7: Lưu kết quả vào DB ──────────────────────────────────
         pid = result_repo.save(
             self.conn_obj, result.session_id,
-            'PHANCONG', 'DANHSACHPHANCONG.xlsx', phancong_bytes,
+            'PHANCONG', phancong_filename, phancong_bytes,
         )
-        gid = result_repo.save(
-            self.conn_obj, result.session_id,
-            'GIAMSAT', 'DANHSACHGIAMSAT.xlsx', giamsat_bytes,
-        )
+
+        # File GIAMSAT chỉ tạo khi có cán bộ giám sát hành lang (s > 0).
+        # Khi s == 0, trả gid = 0 để client biết là không có file.
+        if result.hallway_assignments:
+            giamsat_bytes = gen.generate_giamsat(
+                result.hallway_assignments, meta, sn,
+            )
+            gid = result_repo.save(
+                self.conn_obj, result.session_id,
+                'GIAMSAT', giamsat_filename, giamsat_bytes,
+            )
+        else:
+            gid = 0
 
         # ── Bước 8: Gửi DONE ────────────────────────────────────────────
         self.send_progress(100, "Hoàn tất")
         send_frame(self.conn, b'DONE', {
             'rc': RC_OK,
             'session_id': result.session_id,
+            'session_number': sn,
             'phancong_result_id': pid,
             'giamsat_result_id': gid,
             'warnings': result.warnings,

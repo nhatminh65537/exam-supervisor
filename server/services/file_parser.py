@@ -56,9 +56,9 @@ CANONICAL_COLUMN_ALIASES: dict[str, set[str]] = {
 # ── Acceptable sheet names (case-insensitive, stripped) ──────────────────────
 
 CANBO_SHEET_NAMES = {'canbocoithi', 'cán bộ coi thi', 'canbo', 'cán bộ', 'danh sách cán bộ',
-                     'danh sach can bo', 'canbocoithi '}
+                     'danh sach can bo', 'canbocoithi ', 'danh sách cán bộ'}
 PHONG_SHEET_NAMES = {'phongthi', 'phòng thi', 'phong', 'phòng', 'danh sách phòng thi',
-                     'danh sach phong thi', 'phongthi '}
+                     'danh sach phong thi', 'phongthi ', 'ds phong thi'}
 
 
 # ── Date parsing patterns ────────────────────────────────────────────────────
