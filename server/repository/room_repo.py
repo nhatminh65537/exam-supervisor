@@ -85,9 +85,22 @@ def get_by_ma_phong(conn: sqlite3.Connection, ma_phong: str) -> dict | None:
 
 
 def get_many(conn: sqlite3.Connection, limit: int = 100) -> list[dict]:
-    """Lấy danh sách room, tối đa `limit` bản ghi, sắp xếp theo id."""
+    """Lấy `limit` phòng có usage nhỏ nhất, tie-break ngẫu nhiên.
+
+    Usage = số lần phòng được coi (supervisor_room_history)
+          + số lần phòng được giám sát hành lang (hallway_room_history).
+    """
     rows = conn.execute(
-        "SELECT id, ma_phong, ghi_chu FROM rooms ORDER BY id LIMIT ?",
+        """
+        SELECT r.id, r.ma_phong, r.ghi_chu,
+               ((SELECT COUNT(*) FROM supervisor_room_history
+                 WHERE room_id = r.id)
+              + (SELECT COUNT(*) FROM hallway_room_history
+                 WHERE room_id = r.id)) AS usage_count
+        FROM rooms r
+        ORDER BY usage_count ASC, RANDOM()
+        LIMIT ?
+        """,
         (limit,)
     ).fetchall()
     return [dict(r) for r in rows]

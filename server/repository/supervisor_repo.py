@@ -93,9 +93,23 @@ def get_by_ma_gv(conn: sqlite3.Connection, ma_gv: str) -> dict | None:
 
 
 def get_many(conn: sqlite3.Connection, limit: int = 100) -> list[dict]:
-    """Lấy danh sách supervisor, tối đa `limit` bản ghi."""
+    """Lấy `limit` supervisor có tổng load nhỏ nhất, tie-break ngẫu nhiên.
+
+    Load = số lần làm giám thị phòng + số lần làm giám sát hành lang
+    (tính on-the-fly từ supervisor_room_history và hallway_room_history).
+    Trả thêm `room_count`, `hallway_count` để caller chia vai trò.
+    """
     rows = conn.execute(
-        "SELECT id, ma_gv, ho_ten, ngay_sinh, don_vi FROM supervisors ORDER BY id LIMIT ?",
+        """
+        SELECT s.id, s.ma_gv, s.ho_ten, s.ngay_sinh, s.don_vi,
+               (SELECT COUNT(*) FROM supervisor_room_history
+                WHERE supervisor_id = s.id) AS room_count,
+               (SELECT COUNT(*) FROM hallway_room_history
+                WHERE supervisor_id = s.id) AS hallway_count
+        FROM supervisors s
+        ORDER BY (room_count + hallway_count) ASC, RANDOM()
+        LIMIT ?
+        """,
         (limit,)
     ).fetchall()
     return [dict(r) for r in rows]

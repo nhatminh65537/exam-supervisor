@@ -601,9 +601,9 @@ class AssignmentEngine:
         all_supervisors = supervisor_repo.get_many(conn, limit=meta.m)
         all_rooms = room_repo.get_many(conn, limit=meta.n)
 
-        # Chuyển dict rows → entity objects
+        # Chuyển dict rows → entity objects (giữ kèm room_count cho split_roles)
         sup_map: dict[int, Supervisor] = {}
-        supervisors: list[Supervisor] = []
+        supervisors: list[tuple[Supervisor, int]] = []
         for row in all_supervisors:
             s = Supervisor(
                 ma_gv=row['ma_gv'],
@@ -612,7 +612,7 @@ class AssignmentEngine:
                 don_vi=row.get('don_vi'),
                 db_id=row['id'],
             )
-            supervisors.append(s)
+            supervisors.append((s, row.get('room_count', 0)))
             sup_map[s.db_id] = s
 
         rooms: list[Room] = []
@@ -624,8 +624,13 @@ class AssignmentEngine:
             )
             rooms.append(r)
 
-        room_sups = supervisors[:2 * meta.n]
-        hallway_sups = supervisors[2 * meta.n:]
+        # Chia vai trò: 2n người có room_count nhỏ nhất → giám thị phòng,
+        # phần còn lại → hành lang. Tie-break theo thứ tự đã được random
+        # ở bước selection (sorted ổn định).
+        supervisors.sort(key=lambda t: t[1])
+        ordered_sups = [s for s, _ in supervisors]
+        room_sups = ordered_sups[:2 * meta.n]
+        hallway_sups = ordered_sups[2 * meta.n:]
 
         s_hallway = len(hallway_sups)
 

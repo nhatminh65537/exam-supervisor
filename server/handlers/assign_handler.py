@@ -66,17 +66,21 @@ class AssignHandler(BaseHandler):
             return
 
         # ── Bước 3: Precheck tính khả thi (C1, C2) ──────────────────────
-        # Lấy danh sách supervisor_ids & room_ids để precheck
+        # Lấy danh sách supervisor_ids & room_ids để precheck.
+        # get_many đã load-balance theo total load + tie-break random;
+        # chọn 2n người có room_count nhỏ nhất làm tập "sẽ là giám thị phòng"
+        # — chính tập này mới có ý nghĩa cho precheck C1/C2.
         from server.repository import supervisor_repo, room_repo
 
         all_sups = supervisor_repo.get_many(self.conn_obj, limit=meta.m)
-        supervisor_ids = [row['id'] for row in all_sups]
+        all_sups_sorted = sorted(all_sups, key=lambda r: r.get('room_count', 0))
+        room_sup_ids = [row['id'] for row in all_sups_sorted[:2 * meta.n]]
 
         all_rooms = room_repo.get_many(self.conn_obj, limit=meta.n)
         room_ids = [row['id'] for row in all_rooms]
 
         feas_result = checker.precheck(
-            supervisor_ids[:2 * meta.n], room_ids, self.conn_obj,
+            room_sup_ids, room_ids, self.conn_obj,
         )
         if not feas_result.ok:
             self.send_error(RC_ERR_INFEASIBLE, feas_result.reason or
